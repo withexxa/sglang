@@ -193,6 +193,7 @@ class EAGLEWorker(TpModelWorker):
                     self.draft_model_runner,
                     self.topk,
                     self.speculative_num_steps,
+                    seagle=self.speculative_algorithm.is_seagle(),
                 )
                 self.draft_extend_attn_backend = FlashInferAttnBackend(
                     self.draft_model_runner,
@@ -807,6 +808,7 @@ class EAGLEWorker(TpModelWorker):
             hidden_states: Hidden states from the target model forward
             next_token_ids: Next token ids generated from the target forward.
         """
+        # TODO: cut the input size in this part ? This is the draft prefill
         batch.spec_info = EagleDraftInput(
             hidden_states=hidden_states,
             verified_id=next_token_ids,
@@ -814,7 +816,10 @@ class EAGLEWorker(TpModelWorker):
             num_tokens_for_logprob_per_batch=1,
         )
         batch.return_hidden_states = False
-        batch.spec_info.prepare_for_extend(batch)
+        if self.speculative_algorithm.is_seagle():
+            batch.spec_info.prepare_for_extend_sink(batch)
+        else:
+            batch.spec_info.prepare_for_extend(batch)
         batch.spec_info.capture_hidden_mode = CaptureHiddenMode.LAST
         model_worker_batch = batch.get_model_worker_batch(
             seq_lens_cpu_cache=seq_lens_cpu

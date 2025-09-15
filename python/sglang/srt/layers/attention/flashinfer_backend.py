@@ -810,6 +810,7 @@ class FlashInferAttnSinkBackend(FlashInferAttnBackend):
             forward_batch.token_to_kv_pool.get_kv_buffer(layer.layer_id),
             self.sink_len,
             self.window_size,
+            decode_wrapper._sm_scale,
             k_scale=layer.k_scale,
             v_scale=layer.v_scale
         )

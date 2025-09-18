@@ -93,6 +93,9 @@ class EAGLEWorker(TpModelWorker):
         )
         self.padded_static_len = -1
 
+        # Seagle uses rolling kvcache to implement the attention sink.
+        self._use_rolling_kvcache = self.speculative_algorithm.is_seagle()
+
         # Override the context length of the draft model to be the same as the target model.
         server_args.context_length = target_worker.model_runner.model_config.context_len
 

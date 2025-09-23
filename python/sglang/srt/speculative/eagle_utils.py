@@ -13,7 +13,7 @@ import triton
 import triton.language as tl
 
 from sglang.srt.constrained.base_grammar_backend import BaseGrammarObject
-from sglang.srt.layers.attention.utils import create_flashinfer_kv_indices_triton, create_flashinfer_kv_indices_triton_windowed
+from sglang.srt.layers.attention.utils import create_flashinfer_kv_indices_triton
 from sglang.srt.layers.logits_processor import LogitsProcessorOutput
 from sglang.srt.layers.sampler import apply_custom_logit_processor
 from sglang.srt.managers.schedule_batch import (
@@ -95,25 +95,6 @@ class EagleDraftInput:
                 (input_ids[1:], self.verified_id[i].reshape(1))
             )
             pt += extend_len
-
-    def prepare_for_extend_sink(self, batch: ScheduleBatch):
-        #TODO: to remove ? Only the diff batch gets here, now way to properly cut the sink
-        if batch.forward_mode.is_idle():
-            return
-
-        # Prefill only generate 1 token.
-        assert len(self.verified_id) == len(batch.seq_lens)
-
-        pt = 0
-        for i, extend_len in enumerate(batch.extend_lens):
-            input_ids = batch.input_ids[pt : pt + extend_len]
-            batch.input_ids[pt : pt + extend_len] = torch.cat(
-                (input_ids[1:], self.verified_id[i].reshape(1))
-            )
-            pt += extend_len
-
-        if len(batch.input_ids) > 2048:
-            batch.input_ids = batch.input_ids[-2048:]
 
 
     @classmethod
@@ -336,7 +317,7 @@ class EagleVerifyInput:
             dtype=torch.int32,
             device="cuda",
         )
-        create_flashinfer_kv_indices_triton_windowed[(batch_size,)](
+        create_flashinfer_kv_indices_triton[(batch_size,)](
             req_to_token,
             req_pool_indices,
             paged_kernel_lens,

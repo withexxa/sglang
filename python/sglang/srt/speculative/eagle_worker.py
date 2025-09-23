@@ -816,10 +816,7 @@ class EAGLEWorker(TpModelWorker):
             num_tokens_for_logprob_per_batch=1,
         )
         batch.return_hidden_states = False
-        if self.speculative_algorithm.is_seagle():
-            batch.spec_info.prepare_for_extend_sink(batch)
-        else:
-            batch.spec_info.prepare_for_extend(batch)
+        batch.spec_info.prepare_for_extend(batch)
         batch.spec_info.capture_hidden_mode = CaptureHiddenMode.LAST
         model_worker_batch = batch.get_model_worker_batch(
             seq_lens_cpu_cache=seq_lens_cpu

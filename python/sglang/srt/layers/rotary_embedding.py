@@ -827,6 +827,73 @@ class Llama3RotaryEmbedding(RotaryEmbedding):
         return new_freqs
 
 
+class NoOpRotaryEmbedding(RotaryEmbedding):
+    """No-op rotary embedding that returns the input tensors unchanged."""
+
+    def __init__(
+        self,
+        head_size: int,
+        rotary_dim: int,
+        max_position_embeddings: int,
+        base: int,
+        is_neox_style: bool,
+        dtype: torch.dtype,
+    ) -> None:
+        # Initialize only the CustomOp base class, skip RotaryEmbedding's initialization
+        # since we don't need any of the computed caches or parameters
+        CustomOp.__init__(self)
+        # this shouldn't be needed, but it's here to avoid errors if a user checks a member
+        self.head_size = head_size
+        self.rotary_dim = rotary_dim
+        self.max_position_embeddings = max_position_embeddings
+        self.base = base
+        self.is_neox_style = is_neox_style
+        self.dtype = dtype
+
+    def forward_native(
+        self,
+        positions: torch.Tensor,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        offsets: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """A no-op implementation that returns tensors unchanged."""
+        return query, key
+
+    def forward_npu(
+        self,
+        positions: torch.Tensor,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        offsets: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """A no-op implementation that returns tensors unchanged."""
+        return query, key
+
+    def forward_cpu(
+        self,
+        positions: torch.Tensor,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        offsets: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """A no-op implementation that returns tensors unchanged."""
+        return query, key
+
+    def forward_cuda(
+        self,
+        positions: torch.Tensor,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        offsets: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """A no-op implementation that returns tensors unchanged."""
+        return query, key
+
+    def extra_repr(self) -> str:
+        return "No-op rotary embedding (returns input tensors unchanged)"
+
+
 class Llama4VisionRotaryEmbedding(RotaryEmbedding):
 
     def __init__(
@@ -1209,7 +1276,12 @@ def get_rope(
     if key in _ROPE_DICT:
         return _ROPE_DICT[key]
 
-    if rope_scaling is None:
+    # For EAGLE3, we use a no-op rotary embedding (attempt to detect only EAGLE3)
+    if rope_scaling is None and base == 10000 and max_position == 2048:
+        rotary_emb = NoOpRotaryEmbedding(
+            head_size, rotary_dim, max_position, base, is_neox_style, dtype
+        )
+    elif rope_scaling is None:
         rotary_emb = RotaryEmbedding(
             head_size, rotary_dim, max_position, base, is_neox_style, dtype
         )

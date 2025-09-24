@@ -14,6 +14,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Callable, List, Optional, Union
 
 import torch
+from sglang.srt.layers.rotary_embedding import RotaryEmbedding
+
 
 if os.environ["SGLANG_ENABLE_TORCH_COMPILE"] == "1":
     import logging
@@ -654,6 +656,20 @@ class FlashInferAttnSinkBackend(FlashInferAttnBackend):
             jit_decl_batch,
         )
 
+        # Initialize rotary embedding for streaming LLM with attention sink
+        partial_rotary_factor = getattr(model_runner.model_config, "partial_rotary_factor", 1)
+        self.rotary_dim = int(partial_rotary_factor * model_runner.model_config.head_dim)
+
+        self.rotary_backend = RotaryEmbedding(
+            head_size=model_runner.model_config.head_dim,
+            rotary_dim=self.rotary_dim,
+            #eagle3 value
+            max_position_embeddings=2048,
+            base=getattr(model_runner.model_config, "rope_theta", 10000),
+            is_neox_style=True,
+            dtype=model_runner.dtype,
+        )
+        self.rotary_backend.cos_sin_cache = self.rotary_backend.cos_sin_cache.to(model_runner.device, dtype=torch.float32)
 
         # Parse constants
         self.decode_use_tensor_cores = should_use_tensor_core(
@@ -805,9 +821,27 @@ class FlashInferAttnSinkBackend(FlashInferAttnBackend):
         # Call the wrapped function
         decode_wrapper._logits_soft_cap = layer.logit_cap
         decode_wrapper._sm_scale = layer.scaling
+
+        # # Apply position embedding to q, k and v as they are not saved in the kv cache
+        # k, v = forward_batch.token_to_kv_pool.get_kv_buffer(layer.layer_id)
+
+        def get_positions_ids(size):
+            if size < self.window_size:
+                return torch.arange(size, device=k.device)
+            else:
+                return torch.cat([torch.arange(self.sink_len, device=k.device),
+                                  torch.zeros(size - self.window_size, device=k.device),
+                                  torch.arange(start= self.sink_len, end=self.window_size, device=k.device)], device=k.device)
+
+        # computing positions ids (for the batch)
+        sizes = [k.shape[0] for k in k]
+        positions_ids = [get_positions_ids(size) for size in sizes]
+        positions_ids = torch.cat(positions_ids, dim=0)
+        q_copy, k_copy = self.rotary_backend.forward_cuda(positions_ids, q, k)
+
         o = decode_wrapper.run(
-            q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim),
-            forward_batch.token_to_kv_pool.get_kv_buffer(layer.layer_id),
+            q_copy.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim),
+            (k_copy, v),
             self.sink_len,
             self.window_size,
             decode_wrapper._sm_scale,
